@@ -1,0 +1,30 @@
+{
+  "name": "auto-watermelon",
+  "description": "全自动合成大西瓜 — 无聊时放松一下的网页版单文件合成大西瓜，内置无头物理前瞻与 RL 价值网络自动代打",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "build:html": "node scripts/build-single-html.mjs",
+    "typecheck": "tsc --noEmit",
+    "train:rl": "node scripts/train-rl.mjs"
+  },
+  "dependencies": {
+    "matter-js": "^0.20.0",
+    "next": "^15.3.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.1.0",
+    "@types/matter-js": "^0.19.8",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "esbuild": "^0.25.0",
+    "postcss": "^8.5.0",
+    "tailwindcss": "^4.1.0",
+    "typescript": "^5.8.0"
+  }
+}

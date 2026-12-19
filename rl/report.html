@@ -1,0 +1,986 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>合成大西瓜 · RL v3 (BC 预热 + TD(λ)) 训练看板</title>
+<style>
+  :root {
+    --bg: #0b1120;
+    --panel: #111827;
+    --panel-2: #172033;
+    --border: rgba(148, 163, 184, 0.16);
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --indigo: #6366f1;
+    --violet: #a855f7;
+    --cyan: #22d3ee;
+    --emerald: #10b981;
+    --amber: #f59e0b;
+    --rose: #f43f5e;
+    --pink: #ec4899;
+    --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    background:
+      radial-gradient(circle at 12% 0%, rgba(99, 102, 241, 0.16), transparent 36%),
+      radial-gradient(circle at 88% 8%, rgba(168, 85, 247, 0.14), transparent 34%),
+      var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap {
+    max-width: 1320px;
+    margin: 0 auto;
+    padding: 22px 20px 44px;
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    margin-bottom: 16px;
+  }
+
+  .title-row {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .logo {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #6366f1, #a855f7 55%, #ec4899);
+    display: grid;
+    place-items: center;
+    font-size: 20px;
+    box-shadow: 0 8px 24px rgba(168, 85, 247, 0.35);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .subtitle {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: var(--muted);
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    background: rgba(99, 102, 241, 0.14);
+    border: 1px solid rgba(99, 102, 241, 0.32);
+    font-size: 12px;
+    font-weight: 600;
+    color: #c7d2fe;
+  }
+
+  .status-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--emerald);
+    box-shadow: 0 0 10px var(--emerald);
+  }
+
+  .status-dot.running {
+    background: var(--cyan);
+    box-shadow: 0 0 10px var(--cyan);
+    animation: pulse 1.2s ease-in-out infinite;
+  }
+
+  @keyframes pulse {
+    0%, 100% { opacity: 0.45; transform: scale(0.9); }
+    50% { opacity: 1; transform: scale(1.15); }
+  }
+
+  .bc-card {
+    display: none;
+    margin-bottom: 14px;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: linear-gradient(90deg, rgba(99, 102, 241, 0.16), rgba(168, 85, 247, 0.12), rgba(16, 185, 129, 0.10));
+    border: 1px solid rgba(129, 140, 248, 0.34);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+
+  .bc-card-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 16px;
+  }
+
+  @media (max-width: 1120px) {
+    .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-width: 640px) {
+    .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+
+  .kpi {
+    background: linear-gradient(180deg, rgba(23, 32, 51, 0.9), rgba(17, 24, 39, 0.95));
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 15px;
+    position: relative;
+    overflow: hidden;
+    transition: border-color 200ms ease, box-shadow 200ms ease;
+  }
+
+  .kpi.wm-hit {
+    background: linear-gradient(160deg, rgba(6, 78, 59, 0.72), rgba(16, 185, 129, 0.16));
+    border-color: rgba(52, 211, 153, 0.6);
+    box-shadow: 0 0 24px rgba(16, 185, 129, 0.22);
+  }
+
+  .kpi.wm-hit .kpi-val {
+    color: #6ee7b7;
+  }
+
+  .kpi-label {
+    font-size: 11px;
+    color: var(--muted);
+    margin-bottom: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .kpi-val {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .kpi-sub {
+    margin-top: 4px;
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .badge {
+    display: inline-block;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+  }
+  .badge-up { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+  .badge-down { background: rgba(244, 63, 94, 0.16); color: #fda4af; }
+  .badge-target { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+  .badge-bc { background: rgba(99, 102, 241, 0.24); color: #c7d2fe; }
+
+  .charts-grid {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 14px;
+    margin-bottom: 14px;
+  }
+
+  @media (max-width: 960px) {
+    .charts-grid { grid-template-columns: 1fr; }
+  }
+
+  .bottom-grid {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 14px;
+  }
+
+  @media (max-width: 960px) {
+    .bottom-grid { grid-template-columns: 1fr; }
+  }
+
+  .card {
+    background: linear-gradient(180deg, rgba(23, 32, 51, 0.88), rgba(17, 24, 39, 0.94));
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 16px 18px;
+  }
+
+  .card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .card-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+
+  .swatch {
+    width: 10px;
+    height: 3px;
+    border-radius: 2px;
+  }
+
+  .swatch.dashed {
+    border-top: 2px dashed;
+    height: 0;
+    background: transparent !important;
+  }
+
+  .chart-wrap {
+    position: relative;
+    width: 100%;
+    height: 270px;
+  }
+
+  .chart-wrap.compact {
+    height: 230px;
+  }
+
+  canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .tooltip {
+    position: fixed;
+    pointer-events: none;
+    background: rgba(15, 23, 42, 0.96);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 11px;
+    color: #e2e8f0;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+    z-index: 40;
+    display: none;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .spec-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .spec-item {
+    background: rgba(15, 23, 42, 0.55);
+    border: 1px solid rgba(148, 163, 184, 0.12);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+
+  .spec-k {
+    font-size: 10px;
+    color: var(--muted);
+    margin-bottom: 2px;
+  }
+
+  .spec-v {
+    font-size: 12px;
+    font-weight: 600;
+    color: #f1f5f9;
+    font-variant-numeric: tabular-nums;
+  }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 11.5px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  th, td {
+    text-align: right;
+    padding: 6px 8px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+  }
+
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 10.5px; }
+  tr.best-row { background: rgba(168, 85, 247, 0.12); }
+
+  .progress-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.16);
+    overflow: hidden;
+    margin-top: 8px;
+  }
+
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #6366f1, #a855f7, #ec4899);
+    transition: width 250ms ease;
+  }
+
+  .val-banner {
+    margin-top: 8px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background: rgba(168, 85, 247, 0.12);
+    border: 1px solid rgba(168, 85, 247, 0.3);
+    font-size: 11.5px;
+    line-height: 1.5;
+    display: none;
+  }
+</style>
+<script>window.__STATIC_RL_LOG__ = {"status":"completed","version":3,"startedAt":"2026-12-19T13:07:09.858Z","updatedAt":"2026-12-19T13:14:05.973Z","finishedAt":"2026-12-19T13:14:05.973Z","config":{"bcEpisodes":54,"bcEpochs":18,"bcLr":0.0018,"rlLrStart":0.0006,"rlLrEnd":0.0001,"endgameRatio":0.15,"anchorRatio":0.1,"iterations":20,"episodesPerIter":9,"workers":9,"evalEvery":4,"evalSeeds":12,"gamma":0.99,"lambda":0.85,"dims":[52,80,40,1],"paramCount":7521,"targetScore":3000,"trainMaxCandidates":14,"trainMaxSimSteps":46,"valMaxCandidates":20,"valMaxSimSteps":52,"generalBufferMax":80000,"endgameBufferMax":30000,"anchorBufferMax":60000,"bcPairsMax":30000,"tdTargetClamp":[-6,80]},"baseline":{"avgScore":6005.083333333333,"maxScore":8865,"minScore":3586,"avgMerges":233.91666666666666,"avgDrops":261.25,"avgHighestTier":8.666666666666666,"maxHighestTier":10,"watermelonHits":1,"watermelonRate":0.08333333333333333,"totalDrops":3135,"elapsedSec":16.554},"bcSummary":{"episodes":54,"epochs":18,"avgScore":5046.944444444444,"maxScore":8002,"watermelonRate":0.018518518518518517,"watermelonHits":1,"maxHighestTier":10,"totalPairs":24460,"totalSteps":12307,"finalValLoss":12.489756043453133,"finalRankLoss":0.3919509278756928,"elapsedSec":68.673,"iter0Val":{"avgScore":5148.5,"maxScore":7709,"minScore":3354,"avgMerges":203,"avgDrops":231.83333333333334,"avgHighestTier":8.25,"maxHighestTier":9,"watermelonHits":0,"watermelonRate":0,"totalDrops":2782}},"best":{"iteration":16,"trainedEpisodes":198,"selectionScore":5163.25,"valAvgScore":5163.25,"valMaxScore":8145,"valWatermelonRate":0,"valWatermelonHits":0,"valAvgHighestTier":8.25,"valMaxHighestTier":9},"totals":{"episodes":234,"steps":48103,"trainWatermelonHits":1,"endgameReplaySize":30000,"generalReplaySize":48103,"anchorReplaySize":12307,"bcPairsSize":24460,"elapsedSec":416.087},"history":[{"iter":0,"phase":"bc","episodes":54,"steps":12307,"iterSteps":12307,"replaySize":12307,"endgameReplaySize":11888,"anchorReplaySize":12307,"lr":0.0018,"temp":0,"epsilon":0,"loss":12.489756043453133,"rankLoss":0.3919509278756928,"iterSec":68.673,"epPerSec":0.7863352409243808,"trainAvgScore":5046.944444444444,"trainMaxScore":8002,"trainAvgMerges":199.12962962962962,"trainAvgDrops":227.90740740740742,"trainAvgHighestTier":8.296296296296296,"trainMaxHighestTier":10,"trainWatermelonHits":1,"trainWatermelonRate":0.018518518518518517,"valAvgScore":5148.5,"valMaxScore":7709,"valAvgMerges":203,"valAvgHighestTier":8.25,"valMaxHighestTier":9,"valWatermelonHits":0,"valWatermelonRate":0,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":1,"phase":"rl","episodes":63,"steps":13814,"iterSteps":1507,"replaySize":13814,"endgameReplaySize":13056,"anchorReplaySize":12307,"lr":0.0006,"temp":0.65,"epsilon":0.05,"loss":11.390851033744198,"rankLoss":0.4006976718256724,"iterSec":8.072,"epPerSec":1.1149653121902876,"trainAvgScore":2892.222222222222,"trainMaxScore":4158,"trainAvgMerges":130.66666666666666,"trainAvgDrops":167.44444444444446,"trainAvgHighestTier":7.444444444444445,"trainMaxHighestTier":8,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":4636.166666666667,"valMaxScore":7272,"valAvgMerges":179.75,"valAvgHighestTier":8.083333333333334,"valMaxHighestTier":9,"valWatermelonHits":0,"valWatermelonRate":0,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":2,"phase":"rl","episodes":72,"steps":15586,"iterSteps":1772,"replaySize":15586,"endgameReplaySize":14694,"anchorReplaySize":12307,"lr":0.0005965903258506806,"temp":0.5821406361469279,"epsilon":0.04763157894736842,"loss":10.398775739968768,"rankLoss":0.3897337815464549,"iterSec":8.285,"epPerSec":1.0863005431502715,"trainAvgScore":3972.777777777778,"trainMaxScore":6451,"trainAvgMerges":161.77777777777777,"trainAvgDrops":196.88888888888889,"trainAvgHighestTier":8,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":3,"phase":"rl","episodes":81,"steps":17245,"iterSteps":1659,"replaySize":17245,"endgameReplaySize":16172,"anchorReplaySize":12307,"lr":0.0005864543104251586,"temp":0.5213657234669998,"epsilon":0.045263157894736845,"loss":9.827309819554454,"rankLoss":0.3842409440607809,"iterSec":8.299,"epPerSec":1.0844680081937583,"trainAvgScore":3673.3333333333335,"trainMaxScore":5005,"trainAvgMerges":150.88888888888889,"trainAvgDrops":184.33333333333334,"trainAvgHighestTier":7.777777777777778,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":4,"phase":"rl","episodes":90,"steps":18908,"iterSteps":1663,"replaySize":18908,"endgameReplaySize":17718,"anchorReplaySize":12307,"lr":0.0005698684378016222,"temp":0.466935652191204,"epsilon":0.04289473684210526,"loss":9.283174196202047,"rankLoss":0.38158329454508616,"iterSec":9.043,"epPerSec":0.9952449408382175,"trainAvgScore":3592.8888888888887,"trainMaxScore":5017,"trainAvgMerges":150,"trainAvgDrops":184.77777777777777,"trainAvgHighestTier":7.777777777777778,"trainMaxHighestTier":8,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":4413.75,"valMaxScore":6005,"valAvgMerges":181.66666666666666,"valAvgHighestTier":8,"valMaxHighestTier":9,"valWatermelonHits":0,"valWatermelonRate":0,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":5,"phase":"rl","episodes":99,"steps":20518,"iterSteps":1610,"replaySize":20518,"endgameReplaySize":19085,"anchorReplaySize":12307,"lr":0.0005472851273490984,"temp":0.4181880270865664,"epsilon":0.04052631578947369,"loss":8.749029169788237,"rankLoss":0.3923764438281263,"iterSec":11.124,"epPerSec":0.8090614886731391,"trainAvgScore":3572.5555555555557,"trainMaxScore":4549,"trainAvgMerges":145.55555555555554,"trainAvgDrops":178.88888888888889,"trainAvgHighestTier":7.666666666666667,"trainMaxHighestTier":8,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":6,"phase":"rl","episodes":108,"steps":22299,"iterSteps":1781,"replaySize":22299,"endgameReplaySize":20788,"anchorReplaySize":12307,"lr":0.0005193203929064352,"temp":0.3745296063341576,"epsilon":0.038157894736842106,"loss":8.17510496482786,"rankLoss":0.3899583822912256,"iterSec":11.115,"epPerSec":0.8097165991902834,"trainAvgScore":4468.222222222223,"trainMaxScore":7876,"trainAvgMerges":164.11111111111111,"trainAvgDrops":197.88888888888889,"trainAvgHighestTier":7.888888888888889,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":7,"phase":"rl","episodes":117,"steps":24038,"iterSteps":1739,"replaySize":24038,"endgameReplaySize":22432,"anchorReplaySize":12307,"lr":0.00048673703953060665,"temp":0.3354290819803462,"epsilon":0.03578947368421053,"loss":7.898154450134837,"rankLoss":0.3891830351668823,"iterSec":11.151,"epPerSec":0.8071025020177562,"trainAvgScore":3889.8888888888887,"trainMaxScore":6943,"trainAvgMerges":160.22222222222223,"trainAvgDrops":193.22222222222223,"trainAvgHighestTier":7.888888888888889,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":8,"phase":"rl","episodes":126,"steps":25769,"iterSteps":1731,"replaySize":25769,"endgameReplaySize":24017,"anchorReplaySize":12307,"lr":0.00045042385616324233,"temp":0.300410614101875,"epsilon":0.03342105263157895,"loss":7.58664848178856,"rankLoss":0.4022138785203761,"iterSec":11.763,"epPerSec":0.7651109410864575,"trainAvgScore":3969.1111111111113,"trainMaxScore":4940,"trainAvgMerges":159.22222222222223,"trainAvgDrops":192.33333333333334,"trainAvgHighestTier":8,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":4731.833333333333,"valMaxScore":8794,"valAvgMerges":184.83333333333334,"valAvgHighestTier":8.166666666666666,"valMaxHighestTier":9,"valWatermelonHits":0,"valWatermelonRate":0,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":9,"phase":"rl","episodes":135,"steps":27334,"iterSteps":1565,"replaySize":27334,"endgameReplaySize":25408,"anchorReplaySize":12307,"lr":0.00041137137178519974,"temp":0.26904803999777654,"epsilon":0.03105263157894737,"loss":7.179284700228495,"rankLoss":0.39384750609477887,"iterSec":10.65,"epPerSec":0.8450704225352113,"trainAvgScore":3435.1111111111113,"trainMaxScore":4748,"trainAvgMerges":141.55555555555554,"trainAvgDrops":173.88888888888889,"trainAvgHighestTier":7.777777777777778,"trainMaxHighestTier":8,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":10,"phase":"rl","episodes":144,"steps":29266,"iterSteps":1932,"replaySize":29266,"endgameReplaySize":27179,"anchorReplaySize":12307,"lr":0.0003706448363680831,"temp":0.24095968793598424,"epsilon":0.02868421052631579,"loss":6.817468767233818,"rankLoss":0.39227995272466876,"iterSec":13.562,"epPerSec":0.6636189352602861,"trainAvgScore":4558.555555555556,"trainMaxScore":7475,"trainAvgMerges":182.44444444444446,"trainAvgDrops":214.66666666666666,"trainAvgHighestTier":8.333333333333334,"trainMaxHighestTier":10,"trainWatermelonHits":1,"trainWatermelonRate":0.1111111111111111,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":11,"phase":"rl","episodes":153,"steps":31024,"iterSteps":1758,"replaySize":31024,"endgameReplaySize":28811,"anchorReplaySize":12307,"lr":0.0003293551636319169,"temp":0.2158037323397217,"epsilon":0.026315789473684213,"loss":6.751845160160642,"rankLoss":0.38381851245198595,"iterSec":11.104,"epPerSec":0.8105187319884727,"trainAvgScore":4094.1111111111113,"trainMaxScore":6247,"trainAvgMerges":163.22222222222223,"trainAvgDrops":195.33333333333334,"trainAvgHighestTier":8,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":12,"phase":"rl","episodes":162,"steps":33072,"iterSteps":2048,"replaySize":33072,"endgameReplaySize":30000,"anchorReplaySize":12307,"lr":0.0002886286282148002,"temp":0.19327403388788758,"epsilon":0.02394736842105263,"loss":6.3977702693824625,"rankLoss":0.38875678056981505,"iterSec":12.742,"epPerSec":0.7063255375922147,"trainAvgScore":5006.666666666667,"trainMaxScore":7519,"trainAvgMerges":197,"trainAvgDrops":227.55555555555554,"trainAvgHighestTier":8.333333333333334,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":5079.416666666667,"valMaxScore":7943,"valAvgMerges":199.5,"valAvgHighestTier":8.333333333333334,"valMaxHighestTier":9,"valWatermelonHits":0,"valWatermelonRate":0,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":13,"phase":"rl","episodes":171,"steps":34958,"iterSteps":1886,"replaySize":34958,"endgameReplaySize":30000,"anchorReplaySize":12307,"lr":0.00024957614383675766,"temp":0.1730964139048889,"epsilon":0.021578947368421055,"loss":6.151864484089172,"rankLoss":0.39595010744160813,"iterSec":10.98,"epPerSec":0.819672131147541,"trainAvgScore":4341.888888888889,"trainMaxScore":5511,"trainAvgMerges":180,"trainAvgDrops":209.55555555555554,"trainAvgHighestTier":8,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":14,"phase":"rl","episodes":180,"steps":36696,"iterSteps":1738,"replaySize":36696,"endgameReplaySize":30000,"anchorReplaySize":12307,"lr":0.00021326296046939331,"temp":0.15502531770052916,"epsilon":0.019210526315789473,"loss":6.089500345255606,"rankLoss":0.38923434868392087,"iterSec":8.857,"epPerSec":1.01614542170035,"trainAvgScore":4236.333333333333,"trainMaxScore":6643,"trainAvgMerges":164,"trainAvgDrops":193.11111111111111,"trainAvgHighestTier":8.222222222222221,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":15,"phase":"rl","episodes":189,"steps":38680,"iterSteps":1984,"replaySize":38680,"endgameReplaySize":30000,"anchorReplaySize":12307,"lr":0.00018067960709356476,"temp":0.13884082625394717,"epsilon":0.016842105263157894,"loss":5.735745626918358,"rankLoss":0.3916605467168172,"iterSec":10.51,"epPerSec":0.8563273073263559,"trainAvgScore":4965.222222222223,"trainMaxScore":7282,"trainAvgMerges":190.33333333333334,"trainAvgDrops":220.44444444444446,"trainAvgHighestTier":8.222222222222221,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5148.5,"bestValMaxScore":7709},{"iter":16,"phase":"rl","episodes":198,"steps":40320,"iterSteps":1640,"replaySize":40320,"endgameReplaySize":30000,"anchorReplaySize":12307,"lr":0.00015271487265090163,"temp":0.1243459798748275,"epsilon":0.014473684210526312,"loss":5.423998904524861,"rankLoss":0.3888409459084115,"iterSec":8.588,"epPerSec":1.047973917093619,"trainAvgScore":3727.5555555555557,"trainMaxScore":4888,"trainAvgMerges":151.88888888888889,"trainAvgDrops":182.22222222222223,"trainAvgHighestTier":7.777777777777778,"trainMaxHighestTier":8,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":5163.25,"valMaxScore":8145,"valAvgMerges":207.91666666666666,"valAvgHighestTier":8.25,"valMaxHighestTier":9,"valWatermelonHits":0,"valWatermelonRate":0,"bestValAvgScore":5163.25,"bestValMaxScore":8145},{"iter":17,"phase":"rl","episodes":207,"steps":42473,"iterSteps":2153,"replaySize":42473,"endgameReplaySize":30000,"anchorReplaySize":12307,"lr":0.00013013156219837777,"temp":0.11136438127176182,"epsilon":0.012105263157894737,"loss":5.358722764419177,"rankLoss":0.3873045418047024,"iterSec":11.63,"epPerSec":0.7738607050730868,"trainAvgScore":5451,"trainMaxScore":7599,"trainAvgMerges":210,"trainAvgDrops":239.22222222222223,"trainAvgHighestTier":8.444444444444445,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5163.25,"bestValMaxScore":8145},{"iter":18,"phase":"rl","episodes":216,"steps":44397,"iterSteps":1924,"replaySize":44397,"endgameReplaySize":30000,"anchorReplaySize":12307,"lr":0.00011354568957484135,"temp":0.09973804885792682,"epsilon":0.009736842105263155,"loss":5.058085305478114,"rankLoss":0.39887377966518434,"iterSec":11.566,"epPerSec":0.77814283243991,"trainAvgScore":4754.777777777777,"trainMaxScore":6596,"trainAvgMerges":183,"trainAvgDrops":213.77777777777777,"trainAvgHighestTier":8.222222222222221,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5163.25,"bestValMaxScore":8145},{"iter":19,"phase":"rl","episodes":225,"steps":46240,"iterSteps":1843,"replaySize":46240,"endgameReplaySize":30000,"anchorReplaySize":12307,"lr":0.00010340967414931943,"temp":0.08932549416954909,"epsilon":0.00736842105263158,"loss":4.9849197133642855,"rankLoss":0.4057564264541347,"iterSec":10.163,"epPerSec":0.885565285840795,"trainAvgScore":4545.666666666667,"trainMaxScore":6425,"trainAvgMerges":176.33333333333334,"trainAvgDrops":204.77777777777777,"trainAvgHighestTier":7.888888888888889,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":null,"valMaxScore":null,"valAvgMerges":null,"valAvgHighestTier":null,"valMaxHighestTier":null,"valWatermelonHits":null,"valWatermelonRate":null,"bestValAvgScore":5163.25,"bestValMaxScore":8145},{"iter":20,"phase":"rl","episodes":234,"steps":48103,"iterSteps":1863,"replaySize":48103,"endgameReplaySize":30000,"anchorReplaySize":12307,"lr":0.0001,"temp":0.08,"epsilon":0.0049999999999999975,"loss":4.8465108358198385,"rankLoss":0.38866086734000743,"iterSec":10.299,"epPerSec":0.873871249635887,"trainAvgScore":4482.666666666667,"trainMaxScore":6166,"trainAvgMerges":176.55555555555554,"trainAvgDrops":207,"trainAvgHighestTier":8.333333333333334,"trainMaxHighestTier":9,"trainWatermelonHits":0,"trainWatermelonRate":0,"valAvgScore":4576.916666666667,"valMaxScore":6757,"valAvgMerges":183.08333333333334,"valAvgHighestTier":7.916666666666667,"valMaxHighestTier":9,"valWatermelonHits":0,"valWatermelonRate":0,"bestValAvgScore":5163.25,"bestValMaxScore":8145}]};</script>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="title-row">
+      <div class="logo">🍉</div>
+      <div>
+        <h1>合成大西瓜 · RL v3 (BC 预热 + TD(λ)) 训练看板</h1>
+        <p class="subtitle" id="subtitle">等待训练数据…（离线零 CDN 自包含监控）</p>
+      </div>
+    </div>
+    <div class="status-pill">
+      <span class="status-dot running" id="statusDot"></span>
+      <span id="statusText">初始化中</span>
+    </div>
+  </header>
+
+  <section class="bc-card" id="bcCard"></section>
+
+  <section class="kpi-grid">
+    <div class="kpi">
+      <div class="kpi-label">已完成局数 <span id="iterLabel">0 / 0</span></div>
+      <div class="kpi-val" id="kpiEpisodes">0</div>
+      <div class="progress-bar"><div class="progress-fill" id="progressFill"></div></div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">最佳验证均分</div>
+      <div class="kpi-val" id="kpiBestAvg">--</div>
+      <div class="kpi-sub" id="kpiBestAvgSub">启发式基线: --</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">最佳验证最高分 <span class="badge badge-target">目标 3000</span></div>
+      <div class="kpi-val" id="kpiBestMax">--</div>
+      <div class="kpi-sub" id="kpiBestMaxSub">启发式基线: --</div>
+    </div>
+    <div class="kpi" id="kpiWmCard">
+      <div class="kpi-label">大西瓜达成率</div>
+      <div class="kpi-val" id="kpiWmRate">--</div>
+      <div class="kpi-sub" id="kpiTierSub">最高等级: --</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">TD Huber / Rank Loss</div>
+      <div class="kpi-val" id="kpiLoss">--</div>
+      <div class="kpi-sub" id="kpiExploreSub">temp: -- · ε: --</div>
+    </div>
+    <div class="kpi">
+      <div class="kpi-label">并行吞吐速度</div>
+      <div class="kpi-val" id="kpiSpeed">--</div>
+      <div class="kpi-sub" id="kpiElapsed">已用时: 0s</div>
+    </div>
+  </section>
+
+  <section class="charts-grid">
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">得分进化曲线（BC 预热 + TD(λ) 微调 vs 启发式基线）</h2>
+        <div class="legend">
+          <span class="legend-item"><span class="swatch" style="background:#38bdf8"></span>训练均分</span>
+          <span class="legend-item"><span class="swatch" style="background:#a855f7"></span>验证均分</span>
+          <span class="legend-item"><span class="swatch" style="background:#ec4899"></span>验证最高</span>
+          <span class="legend-item"><span class="swatch dashed" style="border-color:#10b981"></span>启发式均分</span>
+          <span class="legend-item"><span class="swatch dashed" style="border-color:#f59e0b"></span>3000 目标</span>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="chartScore"></canvas></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">TD Huber / Ranking Loss 与探索退火</h2>
+        <div class="legend">
+          <span class="legend-item"><span class="swatch" style="background:#fb7185"></span>Huber Loss</span>
+          <span class="legend-item"><span class="swatch" style="background:#c084fc"></span>Rank Loss</span>
+          <span class="legend-item"><span class="swatch" style="background:#22d3ee"></span>Temp</span>
+          <span class="legend-item"><span class="swatch" style="background:#fbbf24"></span>Epsilon</span>
+        </div>
+      </div>
+      <div class="chart-wrap"><canvas id="chartLoss"></canvas></div>
+    </div>
+  </section>
+
+  <section class="bottom-grid">
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">最高水果等级 &amp; 大西瓜达成率</h2>
+        <div class="legend">
+          <span class="legend-item"><span class="swatch" style="background:#34d399"></span>训练最高等级</span>
+          <span class="legend-item"><span class="swatch" style="background:#c084fc"></span>验证最高等级</span>
+          <span class="legend-item"><span class="swatch" style="background:#f59e0b"></span>大西瓜 %</span>
+        </div>
+      </div>
+      <div class="chart-wrap compact"><canvas id="chartTier"></canvas></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 class="card-title">网络结构与锚定分层回放配置</h2>
+      </div>
+      <div class="spec-grid">
+        <div class="spec-item"><div class="spec-k">网络架构</div><div class="spec-v" id="specDims">52 → 80 → 40 → 1 (Tanh)</div></div>
+        <div class="spec-item"><div class="spec-k">参数量</div><div class="spec-v" id="specParams">7,521</div></div>
+        <div class="spec-item"><div class="spec-k">回放池 (Gen/End/Anchor)</div><div class="spec-v" id="specReplay">0 / 0 / 0</div></div>
+        <div class="spec-item"><div class="spec-k">BC Ranking Pairs</div><div class="spec-v" id="specPairs">0</div></div>
+        <div class="spec-item"><div class="spec-k">优化器 / Clamp</div><div class="spec-v" id="specOpt">AdamW · [-6, 80]</div></div>
+        <div class="spec-item"><div class="spec-k">并行 Workers</div><div class="spec-v" id="specWorkers">--</div></div>
+      </div>
+      <div class="val-banner" id="valBanner"></div>
+      <div style="margin-top:8px; max-height:126px; overflow:auto;">
+        <table>
+          <thead>
+            <tr>
+              <th>Iter</th>
+              <th>训练均分</th>
+              <th>验证均分</th>
+              <th>验证最高</th>
+              <th>Loss</th>
+              <th>等级/瓜</th>
+            </tr>
+          </thead>
+          <tbody id="recentTable"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+(function () {
+  const FRUIT_NAMES = ['葡萄', '樱桃', '橘子', '柠檬', '猕猴桃', '番茄', '桃子', '菠萝', '椰子', '半瓜', '大西瓜'];
+  let latestData = null;
+  const hoverState = { chartId: null, x: -1 };
+  const tooltip = document.getElementById('tooltip');
+
+  function fmt(num, digits = 1) {
+    if (num == null || !Number.isFinite(num)) return '--';
+    return Number(num).toFixed(digits);
+  }
+
+  function formatDelta(val, base) {
+    if (val == null || base == null || !Number.isFinite(val) || !Number.isFinite(base)) return '';
+    const diff = val - base;
+    const cls = diff >= 0 ? 'badge badge-up' : 'badge badge-down';
+    const sign = diff >= 0 ? '+' : '';
+    return `<span class="${cls}">${sign}${diff.toFixed(0)}</span>`;
+  }
+
+  function setupCanvas(canvas) {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = Math.max(120, Math.round(rect.width));
+    const h = Math.max(120, Math.round(rect.height));
+    if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+    }
+    const ctx = canvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    return { ctx, w, h };
+  }
+
+  function drawGrid(ctx, pad, plotW, plotH, yMin, yMax, ticks, fmtY) {
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.12)';
+    ctx.lineWidth = 1;
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10.5px sans-serif';
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+
+    for (let i = 0; i <= ticks; i++) {
+      const frac = i / ticks;
+      const y = pad.t + plotH * (1 - frac);
+      const val = yMin + (yMax - yMin) * frac;
+      ctx.beginPath();
+      ctx.moveTo(pad.l, y);
+      ctx.lineTo(pad.l + plotW, y);
+      ctx.stroke();
+      ctx.fillText(fmtY ? fmtY(val) : Math.round(val).toString(), pad.l - 7, y);
+    }
+  }
+
+  function drawSeries(ctx, pts, color, width = 2, drawDots = false) {
+    if (pts.length === 0) return;
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      if (i === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
+    });
+    ctx.stroke();
+    if (drawDots) {
+      ctx.fillStyle = color;
+      pts.forEach((p) => {
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+      });
+    }
+    ctx.restore();
+  }
+
+  function drawPillLabel(ctx, text, x, y, color, alignLeft = true) {
+    ctx.save();
+    ctx.font = '600 10px sans-serif';
+    const textW = ctx.measureText(text).width;
+    const padX = 6;
+    const boxW = textW + padX * 2;
+    const boxH = 16;
+    const rx = alignLeft ? x : x - boxW;
+    const ry = y - boxH / 2;
+
+    ctx.fillStyle = 'rgba(11, 17, 32, 0.92)';
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, boxW, boxH, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = color;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, rx + padX, y + 0.5);
+    ctx.restore();
+  }
+
+  function drawHLine(ctx, y, pad, plotW, color) {
+    ctx.save();
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([5, 5]);
+    ctx.beginPath();
+    ctx.moveTo(pad.l, y);
+    ctx.lineTo(pad.l + plotW, y);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  function drawBcMarker(ctx, x, pad, plotH) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(129, 140, 248, 0.65)';
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x, pad.t);
+    ctx.lineTo(x, pad.t + plotH);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    drawPillLabel(ctx, 'Iter 0 (BC)', Math.max(pad.l + 4, x), pad.t + 10, '#818cf8', true);
+    ctx.restore();
+  }
+
+  function drawScoreChart(data) {
+    const canvas = document.getElementById('chartScore');
+    const { ctx, w, h } = setupCanvas(canvas);
+    const pad = { l: 48, r: 14, t: 16, b: 24 };
+    const plotW = w - pad.l - pad.r;
+    const plotH = h - pad.t - pad.b;
+    const hist = data.history || [];
+    if (hist.length === 0) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('等待首个训练迭代完成…', w / 2, h / 2);
+      return;
+    }
+
+    let maxY = 3100;
+    if (data.baseline) maxY = Math.max(maxY, data.baseline.maxScore * 1.08);
+    for (const r of hist) {
+      maxY = Math.max(maxY, r.trainAvgScore || 0, r.valAvgScore || 0, r.valMaxScore || 0);
+    }
+    maxY = Math.ceil(maxY / 500) * 500;
+
+    drawGrid(ctx, pad, plotW, plotH, 0, maxY, 5);
+    const xOf = (i) => pad.l + (hist.length === 1 ? plotW / 2 : (i / (hist.length - 1)) * plotW);
+    const yOf = (v) => pad.t + plotH * (1 - Math.max(0, Math.min(1, v / maxY)));
+
+    const bcIdx = hist.findIndex((r) => r.iter === 0);
+    if (bcIdx >= 0) drawBcMarker(ctx, xOf(bcIdx), pad, plotH);
+
+    const yTarget = yOf(3000);
+    drawHLine(ctx, yTarget, pad, plotW, '#f59e0b');
+
+    const hasBase = data.baseline && Number.isFinite(data.baseline.avgScore);
+    const yBase = hasBase ? yOf(data.baseline.avgScore) : null;
+    if (hasBase) drawHLine(ctx, yBase, pad, plotW, '#10b981');
+
+    const trainPts = hist.map((r, i) => ({ x: xOf(i), y: yOf(r.trainAvgScore || 0) }));
+    const valAvgPts = hist.filter((r) => r.valAvgScore != null).map((r) => ({ x: xOf(hist.indexOf(r)), y: yOf(r.valAvgScore) }));
+    const valMaxPts = hist.filter((r) => r.valMaxScore != null).map((r) => ({ x: xOf(hist.indexOf(r)), y: yOf(r.valMaxScore) }));
+
+    drawSeries(ctx, trainPts, '#38bdf8', 2);
+    drawSeries(ctx, valAvgPts, '#a855f7', 2.4, valAvgPts.length <= 25);
+    drawSeries(ctx, valMaxPts, '#ec4899', 2, valMaxPts.length <= 25);
+
+    let targetLabelY = Math.min(pad.t + plotH - 9, Math.max(pad.t + 26, yTarget));
+    drawPillLabel(ctx, '目标 3000', pad.l + 6, targetLabelY, '#f59e0b', true);
+    if (hasBase) {
+      let baseLabelY = Math.min(pad.t + plotH - 9, Math.max(pad.t + 26, yBase));
+      if (Math.abs(baseLabelY - targetLabelY) < 20) {
+        drawPillLabel(ctx, `启发式均分 ${Math.round(data.baseline.avgScore)}`, pad.l + 82, baseLabelY, '#10b981', true);
+      } else {
+        drawPillLabel(ctx, `启发式均分 ${Math.round(data.baseline.avgScore)}`, pad.l + 6, baseLabelY, '#10b981', true);
+      }
+    }
+
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(hist[0].iter === 0 ? 'BC (0)' : `Iter ${hist[0].iter}`, xOf(0), h - 8);
+    if (hist.length > 1) ctx.fillText(`Iter ${hist[hist.length - 1].iter}`, xOf(hist.length - 1), h - 8);
+
+    if (hoverState.chartId === 'chartScore' && hoverState.x >= pad.l && hoverState.x <= pad.l + plotW) {
+      const idx = Math.max(0, Math.min(hist.length - 1, Math.round(((hoverState.x - pad.l) / plotW) * Math.max(1, hist.length - 1))));
+      const row = hist[idx];
+      ctx.strokeStyle = 'rgba(226,232,240,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(xOf(idx), pad.t);
+      ctx.lineTo(xOf(idx), pad.t + plotH);
+      ctx.stroke();
+      showTooltip(
+        `<strong>${row.iter === 0 ? 'Iter 0 (BC)' : 'Iter ' + row.iter}</strong> (${row.episodes} 局)<br>` +
+        `训练均分: ${fmt(row.trainAvgScore, 1)} (瓜: ${row.trainWatermelonHits ?? 0})<br>` +
+        `验证均分: ${row.valAvgScore != null ? fmt(row.valAvgScore, 1) : '--'}<br>` +
+        `验证最高: ${row.valMaxScore != null ? Math.round(row.valMaxScore) : '--'}`
+      );
+    }
+  }
+
+  function drawLossChart(data) {
+    const canvas = document.getElementById('chartLoss');
+    const { ctx, w, h } = setupCanvas(canvas);
+    const pad = { l: 46, r: 40, t: 16, b: 24 };
+    const plotW = w - pad.l - pad.r;
+    const plotH = h - pad.t - pad.b;
+    const hist = data.history || [];
+    if (hist.length === 0) return;
+
+    let maxLoss = 0.5;
+    for (const r of hist) maxLoss = Math.max(maxLoss, r.loss || 0, r.rankLoss || 0);
+    maxLoss *= 1.15;
+
+    drawGrid(ctx, pad, plotW, plotH, 0, maxLoss, 4, (v) => v.toFixed(2));
+    const xOf = (i) => pad.l + (hist.length === 1 ? plotW / 2 : (i / (hist.length - 1)) * plotW);
+    const yLoss = (v) => pad.t + plotH * (1 - Math.max(0, Math.min(1, v / maxLoss)));
+    const yTemp = (v) => pad.t + plotH * (1 - Math.max(0, Math.min(1, v / 0.8)));
+    const yEps = (v) => pad.t + plotH * (1 - Math.max(0, Math.min(1, v / 0.08)));
+
+    const bcIdx = hist.findIndex((r) => r.iter === 0);
+    if (bcIdx >= 0) drawBcMarker(ctx, xOf(bcIdx), pad, plotH);
+
+    drawSeries(ctx, hist.map((r, i) => ({ x: xOf(i), y: yLoss(r.loss || 0) })), '#fb7185', 2.2);
+    drawSeries(ctx, hist.filter((r) => r.rankLoss != null).map((r) => ({ x: xOf(hist.indexOf(r)), y: yLoss(r.rankLoss) })), '#c084fc', 1.8);
+    drawSeries(ctx, hist.map((r, i) => ({ x: xOf(i), y: yTemp(r.temp || 0) })), '#22d3ee', 1.6);
+    drawSeries(ctx, hist.map((r, i) => ({ x: xOf(i), y: yEps(r.epsilon || 0) })), '#fbbf24', 1.5);
+
+    ctx.fillStyle = '#22d3ee';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('0.8', pad.l + plotW + 5, pad.t + 4);
+    ctx.fillText('0.0', pad.l + plotW + 5, pad.t + plotH);
+
+    if (hoverState.chartId === 'chartLoss' && hoverState.x >= pad.l && hoverState.x <= pad.l + plotW) {
+      const idx = Math.max(0, Math.min(hist.length - 1, Math.round(((hoverState.x - pad.l) / plotW) * Math.max(1, hist.length - 1))));
+      const row = hist[idx];
+      ctx.strokeStyle = 'rgba(226,232,240,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(xOf(idx), pad.t);
+      ctx.lineTo(xOf(idx), pad.t + plotH);
+      ctx.stroke();
+      showTooltip(
+        `<strong>${row.iter === 0 ? 'Iter 0 (BC)' : 'Iter ' + row.iter}</strong><br>` +
+        `Huber Loss: ${fmt(row.loss, 4)}<br>` +
+        `Rank Loss: ${row.rankLoss != null ? fmt(row.rankLoss, 4) : '--'}<br>` +
+        `Temp: ${fmt(row.temp, 3)} · ε: ${fmt(row.epsilon, 3)}<br>` +
+        `LR: ${fmt(row.lr, 5)}`
+      );
+    }
+  }
+
+  function drawTierChart(data) {
+    const canvas = document.getElementById('chartTier');
+    const { ctx, w, h } = setupCanvas(canvas);
+    const pad = { l: 42, r: 42, t: 14, b: 24 };
+    const plotW = w - pad.l - pad.r;
+    const plotH = h - pad.t - pad.b;
+    const hist = data.history || [];
+    if (hist.length === 0) return;
+
+    drawGrid(ctx, pad, plotW, plotH, 0, 10, 5, (v) => String(Math.round(v)));
+    const xOf = (i) => pad.l + (hist.length === 1 ? plotW / 2 : (i / (hist.length - 1)) * plotW);
+    const yTier = (v) => pad.t + plotH * (1 - Math.max(0, Math.min(1, v / 10)));
+    const yPct = (v) => pad.t + plotH * (1 - Math.max(0, Math.min(1, v)));
+
+    drawSeries(ctx, hist.map((r, i) => ({ x: xOf(i), y: yTier(r.trainMaxHighestTier || 0) })), '#34d399', 1.8);
+    drawSeries(ctx, hist.filter((r) => r.valMaxHighestTier != null).map((r) => ({ x: xOf(hist.indexOf(r)), y: yTier(r.valMaxHighestTier) })), '#c084fc', 2.2, true);
+    drawSeries(ctx, hist.filter((r) => r.valWatermelonRate != null).map((r) => ({ x: xOf(hist.indexOf(r)), y: yPct(r.valWatermelonRate) })), '#f59e0b', 2, true);
+
+    ctx.fillStyle = '#f59e0b';
+    ctx.font = '10px sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('100%', pad.l + plotW + 5, pad.t + 4);
+    ctx.fillText('0%', pad.l + plotW + 5, pad.t + plotH);
+
+    if (hoverState.chartId === 'chartTier' && hoverState.x >= pad.l && hoverState.x <= pad.l + plotW) {
+      const idx = Math.max(0, Math.min(hist.length - 1, Math.round(((hoverState.x - pad.l) / plotW) * Math.max(1, hist.length - 1))));
+      const row = hist[idx];
+      ctx.strokeStyle = 'rgba(226,232,240,0.35)';
+      ctx.beginPath();
+      ctx.moveTo(xOf(idx), pad.t);
+      ctx.lineTo(xOf(idx), pad.t + plotH);
+      ctx.stroke();
+      const tn = FRUIT_NAMES[Math.min(10, row.valMaxHighestTier ?? row.trainMaxHighestTier ?? 0)];
+      showTooltip(
+        `<strong>${row.iter === 0 ? 'Iter 0 (BC)' : 'Iter ' + row.iter}</strong><br>` +
+        `训练最高: T${row.trainMaxHighestTier} (${FRUIT_NAMES[Math.min(10, row.trainMaxHighestTier || 0)]})<br>` +
+        `验证最高: ${row.valMaxHighestTier != null ? 'T' + row.valMaxHighestTier + ' (' + tn + ')' : '--'}<br>` +
+        `验证大西瓜%: ${row.valWatermelonRate != null ? (row.valWatermelonRate * 100).toFixed(1) + '%' : '--'}`
+      );
+    }
+  }
+
+  let pointerX = 0;
+  let pointerY = 0;
+  function showTooltip(html) {
+    tooltip.innerHTML = html;
+    tooltip.style.display = 'block';
+    const left = Math.min(window.innerWidth - 210, pointerX + 14);
+    const top = Math.max(12, pointerY - 12);
+    tooltip.style.left = left + 'px';
+    tooltip.style.top = top + 'px';
+  }
+
+  function hideTooltip() {
+    tooltip.style.display = 'none';
+  }
+
+  ['chartScore', 'chartLoss', 'chartTier'].forEach((id) => {
+    const el = document.getElementById(id);
+    el.addEventListener('mousemove', (e) => {
+      const rect = el.getBoundingClientRect();
+      hoverState.chartId = id;
+      hoverState.x = e.clientX - rect.left;
+      pointerX = e.clientX;
+      pointerY = e.clientY;
+      if (latestData) renderCharts(latestData);
+    });
+    el.addEventListener('mouseleave', () => {
+      if (hoverState.chartId === id) {
+        hoverState.chartId = null;
+        hideTooltip();
+        if (latestData) renderCharts(latestData);
+      }
+    });
+  });
+
+  function renderCharts(data) {
+    drawScoreChart(data);
+    drawLossChart(data);
+    drawTierChart(data);
+  }
+
+  function render(data) {
+    latestData = data;
+    const cfg = data.config || {};
+    const hist = data.history || [];
+    const last = hist.length > 0 ? hist[hist.length - 1] : null;
+    const base = data.baseline;
+    const best = data.best || {};
+    const totals = data.totals || {};
+
+    const statusMap = {
+      initializing: ['初始化中', true],
+      baseline: ['评估单角启发式基线', true],
+      bc_collecting: ['Phase A: 采集专家轨迹', true],
+      bc_training: ['Phase A: BC 预热训练中', true],
+      training: ['Phase B: TD(λ) 锚定微调中', true],
+      completed: ['训练已完成', false],
+    };
+    const [sText, running] = statusMap[data.status] || [data.status || '未知', false];
+    document.getElementById('statusText').textContent = window.__STATIC_RL_LOG__ ? `${sText}（离线报告）` : sText;
+    document.getElementById('statusDot').className = running ? 'status-dot running' : 'status-dot';
+    document.getElementById('subtitle').textContent =
+      `更新于 ${new Date(data.updatedAt || Date.now()).toLocaleTimeString()} · ${cfg.evalSeeds || 0} 固定验证种子 · 1-Step 浏览器同构 (${cfg.valMaxCandidates ?? 20}×${cfg.valMaxSimSteps ?? 52})`;
+
+    const bcCard = document.getElementById('bcCard');
+    if (data.bcSummary) {
+      const bc = data.bcSummary;
+      const v0 = bc.iter0Val || {};
+      bcCard.style.display = 'block';
+      bcCard.innerHTML =
+        `<div class="bc-card-row">` +
+        `<div><span class="badge badge-bc">Phase A · BC 预热</span> ` +
+        `专家示范 <strong>${bc.episodes} 局</strong> · 均分 <strong>${fmt(bc.avgScore, 1)}</strong> · 最高 <strong>${Math.round(bc.maxScore)}</strong> · ` +
+        `大西瓜 <strong>${((bc.watermelonRate || 0) * 100).toFixed(1)}% (${bc.watermelonHits ?? 0}/${bc.episodes})</strong> · ` +
+        `Ranking Pairs <strong>${(bc.totalPairs || 0).toLocaleString()}</strong></div>` +
+        `<div><strong>Iter 0 (BC) 验证：</strong> 均分 <strong>${fmt(v0.avgScore, 1)}</strong> · 最高 <strong>${Math.round(v0.maxScore || 0)}</strong> · ` +
+        `大西瓜 <strong>${((v0.watermelonRate || 0) * 100).toFixed(1)}%</strong></div>` +
+        `</div>`;
+    } else {
+      bcCard.style.display = 'none';
+    }
+
+    const curIter = last ? Math.max(0, last.iter) : 0;
+    const maxIter = cfg.iterations || 1;
+    document.getElementById('iterLabel').textContent = `${curIter} / ${maxIter}`;
+    document.getElementById('kpiEpisodes').textContent = (totals.episodes || 0).toLocaleString();
+    document.getElementById('progressFill').style.width = `${Math.min(100, (curIter / maxIter) * 100)}%`;
+
+    const bestAvg = Number.isFinite(best.valAvgScore) ? best.valAvgScore : null;
+    document.getElementById('kpiBestAvg').textContent = bestAvg != null ? fmt(bestAvg, 1) : '--';
+    document.getElementById('kpiBestAvgSub').innerHTML =
+      `基线: ${base ? fmt(base.avgScore, 1) : '--'} ${formatDelta(bestAvg, base?.avgScore)}`;
+
+    const bestMax = best.valMaxScore > 0 ? best.valMaxScore : null;
+    document.getElementById('kpiBestMax').textContent = bestMax != null ? Math.round(bestMax) : '--';
+    document.getElementById('kpiBestMaxSub').innerHTML =
+      `基线: ${base ? Math.round(base.maxScore) : '--'} ${formatDelta(bestMax, base?.maxScore)}`;
+
+    const hasValidBest = best.iteration >= 0 && Number.isFinite(best.valAvgScore);
+    const wmRate = hasValidBest ? best.valWatermelonRate : null;
+    document.getElementById('kpiWmRate').textContent = wmRate != null ? `${(wmRate * 100).toFixed(1)}%` : '--';
+    const wmCard = document.getElementById('kpiWmCard');
+    wmCard.className = wmRate != null && wmRate > 0 ? 'kpi wm-hit' : 'kpi';
+    const tierName = hasValidBest ? FRUIT_NAMES[Math.min(10, best.valMaxHighestTier ?? 0)] : '--';
+    document.getElementById('kpiTierSub').textContent = `最高: T${best.valMaxHighestTier ?? '--'} (${tierName}) · 训练瓜 ${totals.trainWatermelonHits ?? 0}`;
+
+    document.getElementById('kpiLoss').textContent = last ? `${fmt(last.loss, 3)}${last.rankLoss != null ? ' / ' + fmt(last.rankLoss, 3) : ''}` : '--';
+    document.getElementById('kpiExploreSub').textContent =
+      last ? `temp: ${fmt(last.temp, 2)} · ε: ${fmt(last.epsilon, 3)}` : 'temp: -- · ε: --';
+
+    document.getElementById('kpiSpeed').textContent = last ? `${fmt(last.epPerSec, 1)} ep/s` : '--';
+    document.getElementById('kpiElapsed').textContent = `已用时: ${fmt(totals.elapsedSec || 0, 1)}s`;
+
+    const dims = cfg.dims || [52, 80, 40, 1];
+    document.getElementById('specDims').textContent = `${dims.join(' → ')} (Tanh)`;
+    document.getElementById('specParams').textContent = (cfg.paramCount || 7521).toLocaleString();
+    document.getElementById('specReplay').textContent =
+      `${(totals.generalReplaySize ?? 0).toLocaleString()} / ${(totals.endgameReplaySize ?? 0).toLocaleString()} / ${(totals.anchorReplaySize ?? 0).toLocaleString()}`;
+    document.getElementById('specPairs').textContent = (totals.bcPairsSize ?? 0).toLocaleString();
+    const clamp = cfg.tdTargetClamp || [-6, 80];
+    document.getElementById('specOpt').textContent = `AdamW · [${clamp[0]}, ${clamp[1]}]`;
+    document.getElementById('specWorkers').textContent = `${cfg.workers ?? '--'} 线程`;
+
+    const valBanner = document.getElementById('valBanner');
+    if (hasValidBest) {
+      valBanner.style.display = 'block';
+      const tierTxt = FRUIT_NAMES[Math.min(10, best.valMaxHighestTier ?? 0)];
+      valBanner.innerHTML =
+        `<strong>1-Step 浏览器同构最佳验证 (${best.iteration === 0 ? 'Iter 0 · BC' : 'Iter ' + best.iteration})：</strong> ` +
+        `均分 <strong>${fmt(best.valAvgScore, 1)}</strong> · 最高 <strong>${Math.round(best.valMaxScore)}</strong> · ` +
+        `大西瓜率 <strong>${((best.valWatermelonRate || 0) * 100).toFixed(1)}%</strong> · ` +
+        `最高等级 <strong>T${best.valMaxHighestTier} (${tierTxt})</strong>`;
+    } else {
+      valBanner.style.display = 'none';
+    }
+
+    const tbody = document.getElementById('recentTable');
+    const recent = hist.slice(-10).reverse();
+    tbody.innerHTML = recent.map((r) => {
+      const isBest = r.iter === best.iteration;
+      const tierVal = r.valMaxHighestTier ?? r.trainMaxHighestTier ?? 0;
+      const wmCnt = r.valWatermelonHits ?? r.trainWatermelonHits ?? 0;
+      return `<tr class="${isBest ? 'best-row' : ''}">
+        <td>${r.iter === 0 ? 'BC(0)' : r.iter}${isBest ? ' ★' : ''}</td>
+        <td>${fmt(r.trainAvgScore, 0)}</td>
+        <td>${r.valAvgScore != null ? fmt(r.valAvgScore, 1) : '--'}</td>
+        <td>${r.valMaxScore != null ? Math.round(r.valMaxScore) : '--'}</td>
+        <td>${fmt(r.loss, 3)}</td>
+        <td>T${tierVal}${wmCnt > 0 ? ` · 🍉${wmCnt}` : ''}</td>
+      </tr>`;
+    }).join('');
+
+    renderCharts(data);
+  }
+
+  window.addEventListener('resize', () => {
+    if (latestData) renderCharts(latestData);
+  });
+
+  if (window.__STATIC_RL_LOG__) {
+    render(window.__STATIC_RL_LOG__);
+  } else {
+    async function poll() {
+      try {
+        const res = await fetch('/api/metrics', { cache: 'no-store' });
+        if (res.ok) {
+          const json = await res.json();
+          render(json);
+        }
+      } catch {
+        // Retry quietly
+      }
+      setTimeout(poll, 1000);
+    }
+    poll();
+  }
+})();
+</script>
+</body>
+</html>

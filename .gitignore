@@ -1,0 +1,7 @@
+node_modules/
+.next/
+.rl-cache/
+tsconfig.tsbuildinfo
+next-env.d.ts
+.DS_Store
+*.log
