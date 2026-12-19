@@ -6,6 +6,37 @@
 
 ---
 
+## 界面展示
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/01-gameplay.png" alt="初始界面与手动模式" width="100%" />
+      <br />
+      <sub><b>初始界面 / 手动模式</b>（暖色果园罐子 + 11 级进化路线）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/02-rl-autopilot.png" alt="RL 价值网络 2× 极速代打" width="100%" />
+      <br />
+      <sub><b>RL 价值网络 · 2× 极速代打</b>（紫粉神经光晕 · ~4.7 次/秒 · 60 FPS）</sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/03-heuristic-mode.png" alt="启发式前瞻代打模式" width="100%" />
+      <br />
+      <sub><b>单角启发式前瞻代打</b>（靛青光晕 · 双模式随时切换）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/screenshots/04-rl-dashboard.png" alt="RL v3 训练报告看板" width="100%" />
+      <br />
+      <sub><b>RL v3 训练看板</b>（BC 正样本预热 + 低方差 TD(λ) 收敛曲线）</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## 直接开玩
 
 - **离线单文件（推荐）**：直接用浏览器打开项目根目录下的 [`watermelon.html`](watermelon.html)（支持 `file://` 直接运行，无需联网、无外部字体/CDN、无音效）。
@@ -66,6 +97,7 @@ npm run train:rl -- --resume --iterations 24 --episodes-per-iter 9 --eval-every 
 ```text
 .
 ├── watermelon.html            # 构建产物：零外链单文件离线游戏
+├── docs/screenshots/          # README 四宫格展示截图
 ├── rl/                        # RL 训练产出（离线报告、训练日志、最佳权重）
 │   ├── report.html
 │   ├── training-log.json
